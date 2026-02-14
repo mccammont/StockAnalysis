@@ -1,8 +1,15 @@
 import yfinance as yf
 import pandas as pd
-import numpy as np
 import matplotlib.pyplot as plt
 from datetime import datetime, timedelta
+from src.crypto_indicators import (
+    calculate_emas,
+    calculate_bollinger_bands,
+    calculate_rsi,
+    calculate_macd,
+    calculate_correlation,
+    get_current_metrics,
+)
 
 # --- 1. CONFIGURATION & DATA FETCHING ---
 end_date = datetime.now()
@@ -19,11 +26,8 @@ if isinstance(btc, pd.DataFrame):
 if isinstance(ibit, pd.DataFrame):
     ibit = ibit.squeeze()
 
-# Combine into a single DataFrame to align dates for correlation
-df_combined = pd.DataFrame({"BTC": btc, "IBIT": ibit})
-
-# Calculate correlation only on the days where both existed (Drop NaNs)
-correlation = df_combined.dropna().corr().iloc[0, 1]
+# Calculate correlation
+correlation = calculate_correlation(btc, ibit)
 print(f"Correlation between BTC and IBIT (Since IBIT inception): {correlation:.4f}")
 
 # For the technical analysis, we will use the full 3-year BTC dataset
@@ -32,31 +36,11 @@ df = pd.DataFrame({"Close": btc})
 # --- 2. TECHNICAL INDICATOR CALCULATIONS ---
 print("Calculating technical indicators...")
 
-# EMAs (50-day and 200-day)
-df["EMA_50"] = df["Close"].ewm(span=50, adjust=False).mean()
-df["EMA_200"] = df["Close"].ewm(span=200, adjust=False).mean()
-
-# Bollinger Bands (20-day SMA, 2 Standard Deviations)
-df["SMA_20"] = df["Close"].rolling(window=20).mean()
-df["STD_20"] = df["Close"].rolling(window=20).std()
-df["Upper_BB"] = df["SMA_20"] + (df["STD_20"] * 2)
-df["Lower_BB"] = df["SMA_20"] - (df["STD_20"] * 2)
-
-# RSI (14-day)
-delta = df["Close"].diff()
-gain = delta.where(delta > 0, 0)
-loss = -delta.where(delta < 0, 0)
-avg_gain = gain.rolling(window=14, min_periods=1).mean()
-avg_loss = loss.rolling(window=14, min_periods=1).mean()
-rs = avg_gain / avg_loss
-df["RSI"] = 100 - (100 / (1 + rs))
-
-# MACD (12-day EMA - 26-day EMA), Signal (9-day EMA of MACD)
-ema_12 = df["Close"].ewm(span=12, adjust=False).mean()
-ema_26 = df["Close"].ewm(span=26, adjust=False).mean()
-df["MACD"] = ema_12 - ema_26
-df["MACD_Signal"] = df["MACD"].ewm(span=9, adjust=False).mean()
-df["MACD_Hist"] = df["MACD"] - df["MACD_Signal"]
+# Apply all indicator calculations
+df = calculate_emas(df)
+df = calculate_bollinger_bands(df)
+df = calculate_rsi(df)
+df = calculate_macd(df)
 
 # --- 3. PLOTTING THE DATA ---
 print("Generating charts...")
@@ -120,10 +104,11 @@ ax3.grid(True, alpha=0.2)
 
 # Display the final printout for today
 print("\n--- CURRENT METRICS (LATEST CLOSE) ---")
-print(f"BTC Price: ${df['Close'].iloc[-1]:,.2f}")
-print(f"200-Day EMA: ${df['EMA_200'].iloc[-1]:,.2f}")
-print(f"RSI: {df['RSI'].iloc[-1]:.2f} (Below 30 is oversold)")
-print(f"Lower Bollinger Band: ${df['Lower_BB'].iloc[-1]:,.2f}")
+metrics = get_current_metrics(df)
+print(f"BTC Price: ${metrics['price']:,.2f}")
+print(f"200-Day EMA: ${metrics['ema_200']:,.2f}")
+print(f"RSI: {metrics['rsi']:.2f} (Below 30 is oversold)")
+print(f"Lower Bollinger Band: ${metrics['lower_bb']:,.2f}")
 
 plt.tight_layout()
 plt.show()
